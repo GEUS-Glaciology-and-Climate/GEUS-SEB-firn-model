@@ -37,7 +37,7 @@ for station in ['Humboldt','EastGRIP', 'KAN_U', 'CEN2', 'CP1','South Dome', 'Tun
     run_name = station+'_100_layers_3H'
     
     print(run_name)
-    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key':str})
+    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key': str, 'value': object})
     tmp['value_num'] = pd.to_numeric(tmp.value, errors='coerce')
     tmp.loc[tmp.value_num.notnull(),'value'] = tmp.loc[tmp.value_num.notnull(),'value_num']
     tmp = tmp.set_index('key')[['value']]
@@ -64,7 +64,7 @@ for station in ['DYE-2']:  #['Humboldt','EastGRIP', 'KAN_U', 'CEN2', 'CP1','Sout
     run_name = station+'_100_layers_3H'
     
     print(run_name)
-    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key':str})
+    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key': str, 'value': object})
     tmp['value_num'] = pd.to_numeric(tmp.value, errors='coerce')
     tmp.loc[tmp.value_num.notnull(),'value'] = tmp.loc[tmp.value_num.notnull(),'value_num']
     tmp = tmp.set_index('key')[['value']]

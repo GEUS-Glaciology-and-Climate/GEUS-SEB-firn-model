@@ -12,6 +12,7 @@ import pandas as pd
 import numpy as np
 import os
 import pickle
+import csv
 
 class Struct:
     def __init__(self, **entries):
@@ -21,10 +22,18 @@ class Struct:
         for property, value in vars(self).items():
             print(property, ":", value)
     def write(self, path):
-        with open(path, 'w+') as the_file:
-            the_file.write('key,value\n')
+        """Write the attributes as a key,value csv file. Containers (dict,
+        list, ...) are not constants and are skipped: e.g. c.budget, the
+        per-step closure accumulator of subsurface_opt. Values are quoted
+        when needed (e.g. a path with a comma), so that the file can be read
+        with pd.read_csv."""
+        with open(path, 'w', newline='') as the_file:
+            writer = csv.writer(the_file)
+            writer.writerow(['key', 'value'])
             for key, value in vars(self).items():
-                the_file.write(key+","+str(value)+'\n')
+                if isinstance(value, (dict, list, tuple, set, np.ndarray)):
+                    continue
+                writer.writerow([key, value])
 
 
 def IniVar(time, c):
