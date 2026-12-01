@@ -20,7 +20,7 @@ run_name = 'CEN2_100_layers_SU'
 def main(output_path, run_name):
     # %% Loading data
     print(run_name)
-    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key':str})
+    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key': str, 'value': object})
     tmp['value_num'] = pd.to_numeric(tmp.value, errors='coerce')
     tmp.loc[tmp.value_num.notnull(),'value'] = tmp.loc[tmp.value_num.notnull(),'value_num']
     tmp = tmp.set_index('key')[['value']]

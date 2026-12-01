@@ -94,7 +94,7 @@ def load_promice_old(path_promice):
     df = df.loc[df.AirPressurehPa.first_valid_index():,:]
     df = df.loc[df.AirTemperature1C.first_valid_index():,:]
 
-    df = df.set_index("time").resample("H").mean()
+    df = df.set_index("time").resample("h").mean()
     df = df.interpolate()
     return df
 
@@ -109,7 +109,45 @@ def load_CARRA_data(*args, resample=True):
 
     # print("- Reading data from CARRA reanalysis set -", surface_input_path)
     with xr.open_dataset(surface_input_path) as ds:
-        aws_ds = ds.where(ds.stid==c.station, drop=True).load()
+        if "stid" in ds.variables:
+            # several stations in the file (station dimension): select one
+            aws_ds = ds.where(ds.stid == station, drop=True).load()
+        else:
+            # one station per file, with its ID in the attributes (e.g.
+            # Data/CARRA/latest)
+            if ds.attrs.get("stid", station) != station:
+                print(f"Warning: {surface_input_path} is for station "
+                      f"{ds.attrs['stid']}, not {station}")
+            aws_ds = ds.load()
+
+    # Keep the period where all the forcing variables are available: missing
+    # values at the start (e.g. accumulated fluxes at the first time step) or
+    # at the end (e.g. end of the CARRA record) cannot be interpolated. Gaps
+    # inside the period are interpolated linearly below; long ones are
+    # reported, as they are probably not well represented.
+    required = [v for v in ["t2m", "sh2", "r2", "si10", "sp", "ssrd", "strd", "tp", "al"]
+                if v in aws_ds.data_vars and "time" in aws_ds[v].dims]
+    valid = np.ones(aws_ds.sizes["time"], dtype=bool)
+    for v in required:
+        valid &= aws_ds[v].squeeze().notnull().values
+    if not valid.any():
+        raise ValueError(f"{surface_input_path}: no time step with all of {required}")
+    i0, i1 = np.argmax(valid), len(valid) - 1 - np.argmax(valid[::-1])
+    if (i0 > 0) or (i1 < len(valid) - 1):
+        t = aws_ds.time.values
+        print(f"{station}: forcing incomplete before {str(t[i0])[:16]} or after "
+              f"{str(t[i1])[:16]} (file: {str(t[0])[:16]} to {str(t[-1])[:16]}): "
+              "keeping only the complete period")
+        aws_ds = aws_ds.isel(time=slice(i0, i1 + 1))
+    step = pd.Timedelta(aws_ds.time.values[1] - aws_ds.time.values[0])
+    for v in required:
+        missing = aws_ds[v].squeeze().isnull().to_series()
+        if missing.any():
+            runs = missing.ne(missing.shift()).cumsum()[missing]
+            longest = runs.value_counts().max()
+            if longest * step > pd.Timedelta("1D"):
+                print(f"{station}: {v} has {int(missing.sum())} missing values, the longest "
+                      f"gap is {longest * step} (filled by linear interpolation)")
 
     if 'altitude' in aws_ds.data_vars:
         if 'time' in aws_ds.altitude.dims:
@@ -119,6 +157,13 @@ def load_CARRA_data(*args, resample=True):
             c.altitude= aws_ds.altitude.squeeze().item()
     else:
         c.altitude= aws_ds.altitude_mod.item()
+    if not np.isfinite(c.altitude) and 'sp' in aws_ds.data_vars:
+        # missing station altitude (e.g. Aurora, T2m in Data/CARRA/latest):
+        # rough estimate from the mean surface pressure (hPa, standard
+        # atmosphere). Only used to pick the initial profile (< 1500 m).
+        c.altitude = 44330. * (1 - (float(aws_ds.sp.mean()) / 1013.25) ** 0.1903)
+        print(f"{station}: altitude missing in the input file, estimated at "
+              f"{c.altitude:.0f} m from the surface pressure")
 
     if aws_ds.latitude.size > 1:
         mean_lat = aws_ds.latitude.mean(dim='time').item()
@@ -145,6 +190,9 @@ def load_CARRA_data(*args, resample=True):
         c.longitude = c.longitude-360
 
     df_carra = aws_ds.squeeze().to_dataframe()
+    # drop text columns (e.g. 'timestamp' in Data/CARRA/latest), which cannot
+    # be interpolated
+    df_carra = df_carra.select_dtypes(include="number")
     df_carra['HeightTemperaturem'] = 2
     df_carra['HeightHumiditym'] = 2
     df_carra['HeightWindSpeedm'] = 10
@@ -170,7 +218,7 @@ def load_CARRA_data(*args, resample=True):
     df_carra['ShortwaveRadiationUpWm2'] = df_carra['ShortwaveRadiationUpWm2'].fillna(0)
 
     if resample:
-        df_carra = df_carra.resample('H').interpolate()
+        df_carra = df_carra.resample('h').interpolate()
     else:
         df_carra = df_carra.apply(pd.to_numeric, errors='coerce').resample(pd.infer_freq(df_carra.index)).interpolate()
     # df_carra['LongwaveRadiationDownWm2'] = df_carra['LongwaveRadiationDownWm2']+18  # bias adjustment
@@ -233,10 +281,8 @@ def load_surface_input_data(c, resample=True):
            'ShortwaveRadiationUpWm2', 'Snowfallmweq', 'Rainfallmweq', 'HeightTemperaturem',
            'HeightHumiditym', 'HeightWindSpeedm']:
          if df_surf[var].isnull().any():
-             print('!!!!!!!!!!!!!!!!!!')
-             print(var, 'at',c.station, 'has NaNs')
-             print('!!!!!!!!!!!!!!!!!!')
-             return
+             raise ValueError(f"{var} at {c.station} has "
+                              f"{int(df_surf[var].isnull().sum())} NaNs")
 
     if df_surf is None:
         print('Driver', c.surface_input_driver , 'not recognized')

@@ -880,6 +880,9 @@ def plot_density_time_series(df_sumup, name_list, df_meta, ds_mod_dens, c, out_c
             x_list = [x]
             y_list = [y]
         for x,y in zip(x_list,y_list):
+            # a profile can be split into an empty or too short part (e.g.
+            # when the depths decrease at the first point)
+            if x.size < 3: continue
             p = np.poly1d(np.polyfit(x, y, 2))
             if x[-1] > 10:
                 idx = np.argmax(x > 10)
@@ -1386,7 +1389,7 @@ def plot_surface_height_evaluation(df_out, c):
 
 def load_model_input_output(output_path, run_name):
     # loading constants
-    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key':str})
+    tmp =pd.read_csv(output_path+'/'+ run_name+'/constants.csv', dtype={'key': str, 'value': object})
     # converting all numerical fields to numeric, except station
     tmp['value_num'] = pd.to_numeric(tmp.value, errors='coerce')
     msk = (tmp.value_num.notnull() & (tmp.key!='station'))

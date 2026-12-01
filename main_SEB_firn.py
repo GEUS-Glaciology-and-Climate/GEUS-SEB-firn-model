@@ -232,7 +232,7 @@ def run_SEB_firn(
 
 
 if __name__ == "__main__":
-    carra_path = "../../Data/CARRA/CARRA_at_AWS"
+    carra_path = "../../Data/CARRA/latest"
     station_list = [s.replace('.nc', '') for s in os.listdir(carra_path)]
     station_list.sort()
 
@@ -241,19 +241,20 @@ if __name__ == "__main__":
         'JAR','SWC','KAN_L','KAN_M','KAN_U','DY2',
                     'QAS_L','QAS_M','QAS_U',
                     'KPC_L','KPC_U','TAS_A','TAS_L','NUK_L','NUK_U',
-                    'THU_U','THU_L','Summit','SDM',
-                    'TUN','NSE','CP1','SDL','NAE','NAU','CEN','HUM']:
+                    'THU_U2','THU_L','Summit','SDM',
+                    'TUN','NSE','CP1','SDL','NAE','NAU','CEN2','HUM']:
 
         # for lim_new_lay in [0.05, 0.02, 0.01, 0.001]:
             # try:
         # os.makedirs(f'./output/lim_new_lay_{lim_new_lay}', exist_ok=True)
-        run_SEB_firn(
+        try:
+            run_SEB_firn(
                      station=station,
                      surface_input_path = f"{carra_path}/{station}.nc",
-                     output_path = f'./output/new version/',
+                     output_path = './output/new version/',
                      spin_up_path = './output/spin up 3H/',
                      # lim_new_lay = lim_new_lay,
                      output_var = 'all',
                      plot=True)
-            # except Exception as e:
-            #     print(station,e); traceback.print_exc()
+        except Exception as e:
+            print(station,e); traceback.print_exc()
