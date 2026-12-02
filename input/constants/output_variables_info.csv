@@ -1,48 +1,48 @@
-short_name,long_name,units
-snowc,Layer snow content,m water equivalent
-snic,Layer ice content,m water equivalent
-slwc,Layer liquid water content,m water equivalent
-rhofirn,Density of snow only,kg m^-3
-density_bulk,Bulk density,kg m^-3
-T_ice,Subsurface temperature,K
-compaction,Layer compaction,m per time step
-rfrz,Amount of water refrozen,m water equivalent per time step
-refreezing_mweq,Amount of water refrozen, m w.e. per time step
-dgrain,Snow grain diameter,mm
-Year,Year,yr
-Month,Month,m
-Day,Day of the year,d
-Hour,HourUTC,h
-LRin,Downward longwave radiation flux,Wm-2
-LRout_mdl,Calculated upward longwave radiation flux,Wm-2
-SHF,Sensible heat flux,Wm-2
-LHF,Latent heat flux,Wm-2
-L,Monin-Obukhov length,m
-GF,Heat flux from the subsurface to the surface,Wm-2
-rainHF,Heat flux from rain,Wm-2
-meltflux,Melt energy,Wm-2
-H_surf,Surface height above model lower boundary at start in meters,m
-smb_mweq,Surface mass balance water equivalent,m w.e.
-melt_mweq,Surface melt per time step in water equivalent,m w.e.
-internal_melt_mweq,Melt below the top layer from absorbed shortwave radiation per time step (sw_penetration),m w.e.
-zrogl,Runoff per time step in water equivalent,m w.e.
-sublimation_mweq,Sublimation per time step,m w.e.
-H_comp,Cumulated compaction in meters,m
-runoff_mweq,Runoff per time step,m w.e.
-snowthick,Snow thickness,m
-snowfall_mweq,Snowfall per time step,m w.e.
-rainfall_mweq,Rainfall per time step,m w.e.
-SRin,Incoming shortwave radiation,Wm-2
-SRout,Outgoing shortwave radiation,Wm-2
-Tsurf,Calculated surface temperature,K
-H_T,Height of temperature sensor,m
-snowbkt,Content of the snow bucket,m w.e.
-theta_2m,2m temperature,K
-RH_2m_wrtw,2m relative humidity with regards to water,%
-ws_10m,10 m wind speed,m s^-1
-q_2m,2m specific humidity,g m^-3
-Re,Reynolds number,-
-surface_height,Surface height,m
-mass_error_mweq,Mass closure error of the subsurface column per time step (change of mass minus inputs and outputs; should be ~0),m w.e.
-energy_error,Energy closure error of the subsurface column per time step (change of enthalpy minus inputs and outputs; should be ~0),Wm-2
-ground_flux_error,Conductive flux used by the surface energy budget minus the flux received by the first layer in the heat diffusion (should be ~0),Wm-2
+short_name,long_name,units,standard_name,comment
+snowc,Snow content of the layer,m w.e.,,
+snic,Ice content of the layer,m w.e.,,
+slwc,Liquid water content of the layer,m w.e.,,
+rhofirn,Density of the snow and firn part of the layer,kg m-3,,
+density_bulk,Bulk density of the layer (snow/firn and ice),kg m-3,,
+T_ice,Temperature of the layer,K,,
+compaction,Compaction of the layer during the time step,m,,
+rfrz,Water refrozen in the layer during the time step,m w.e.,,
+refreezing_mweq,Water refrozen in the snow and firn during the time step,m w.e.,,
+dgrain,Snow grain diameter,mm,,
+Year,Year,yr,,
+Month,Month,1,,
+Day,Day of the year,d,,
+Hour,Hour (UTC),h,,
+LRin,Downward longwave radiation,W m-2,surface_downwelling_longwave_flux_in_air,forcing (including carra_lrin_bias_correction for CARRA)
+LRout_mdl,Upward longwave radiation (calculated),W m-2,surface_upwelling_longwave_flux_in_air,
+SHF,Sensible heat flux,W m-2,surface_downward_sensible_heat_flux,positive towards the surface
+LHF,Latent heat flux,W m-2,surface_downward_latent_heat_flux,positive towards the surface (deposition or condensation)
+L,Monin-Obukhov length,m,,
+GF,Conductive heat flux from the subsurface to the surface,W m-2,,
+rainHF,Heat flux from rain,W m-2,,
+meltflux,Energy used for surface melt,W m-2,,
+H_surf,Surface height above the model lower boundary at the start,m,,
+smb_mweq,Surface mass balance during the time step,m w.e.,,snowfall + rainfall - runoff + sublimation_mweq
+melt_mweq,Surface melt during the time step,m w.e.,,
+internal_melt_mweq,Melt below the top layer from absorbed shortwave radiation during the time step,m w.e.,,only with sw_penetration
+zrogl,Runoff during the time step,m w.e.,,
+sublimation_mweq,Mass exchanged with the atmosphere as vapour during the time step,m w.e.,,positive: deposition or condensation; negative: sublimation or evaporation
+H_comp,Cumulated compaction,m,,
+runoff_mweq,Runoff during the time step,m w.e.,,
+snowthick,Thickness of the snow and firn above the first ice layer,m,,
+snowfall_mweq,Snowfall during the time step,m w.e.,,forcing
+rainfall_mweq,Rainfall during the time step,m w.e.,,forcing
+SRin,Downward shortwave radiation,W m-2,surface_downwelling_shortwave_flux_in_air,forcing
+SRout,Upward shortwave radiation,W m-2,surface_upwelling_shortwave_flux_in_air,
+Tsurf,Surface temperature (calculated),K,surface_temperature,
+H_T,Height of the temperature sensor,m,,
+snowbkt,Snow bucket: fresh snow not yet added as a layer,m w.e.,,
+theta_2m,Air temperature at 2 m,K,air_temperature,from the stability-corrected profile
+RH_2m_wrtw,Relative humidity at 2 m with respect to water,%,relative_humidity,
+ws_10m,Wind speed at 10 m,m s-1,wind_speed,from the stability-corrected profile
+q_2m,Specific humidity at 2 m,kg kg-1,specific_humidity,from the stability-corrected profile
+Re,Roughness Reynolds number,1,,
+surface_height,Surface height relative to the start of the run,m,,
+mass_error_mweq,Mass closure error of the subsurface column during the time step,m w.e.,,change of mass minus inputs and outputs; should be ~0
+energy_error,Energy closure error of the subsurface column,W m-2,,change of enthalpy minus inputs and outputs; should be ~0
+ground_flux_error,Conductive flux in the surface energy budget minus the flux received by the first layer,W m-2,,should be ~0

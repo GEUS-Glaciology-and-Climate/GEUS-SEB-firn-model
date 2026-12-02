@@ -11,30 +11,16 @@ import numpy as np
 import xarray as xr
 import pandas as pd
 import datetime
+import functools
+import os
+import subprocess
 import pytz
 
-units = {
-    "snowc": "m water equivalent",
-    "snic": "m water equivalent",
-    "slwc": "m water equivalent",
-    "rhofirn": "kg m^-3",
-    "density_bulk": "kg m^-3",
-    "T_ice": "K",
-    "compaction": "m per time step",
-    "rfrz": "m water equivalent per time step",
-    "dgrain": "mm",
-}
-long_name = {
-    "snowc": "Layer snow content",
-    "snic": "Layer ice content",
-    "slwc": "Layer liquid water content",
-    "rhofirn": "Density of snow only",
-    "density_bulk": "Bulk density",
-    "T_ice": "Subsurface temperature",
-    "compaction": "Layer compaction",
-    "rfrz": "Amount of water refrozen",
-    "dgrain": "Snow grain diameter",
-}
+REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+REPO_URL = "https://github.com/GEUS-Glaciology-and-Climate/GEUS-SEB-firn-model"
+# description of the output variables (long_name, units, standard_name, comment)
+VARIABLE_INFO_FILE = os.path.join(REPO_DIR, "input", "constants", "output_variables_info.csv")
+
 encoding = {
     # float variables
     "rhofirn": {"dtype": "float32", "significant_digits":2, "zlib": True, "complevel": 9, '_FillValue': np.float32(-9.96921e36)},
@@ -221,7 +207,12 @@ def load_CARRA_data(*args, resample=True):
         df_carra = df_carra.resample('h').interpolate()
     else:
         df_carra = df_carra.apply(pd.to_numeric, errors='coerce').resample(pd.infer_freq(df_carra.index)).interpolate()
-    # df_carra['LongwaveRadiationDownWm2'] = df_carra['LongwaveRadiationDownWm2']+18  # bias adjustment
+    # CARRA downward longwave is too low over the ice sheet (13-21 W m-2 below
+    # the PROMICE/GC-Net AWS, 19-33 W m-2 in winter). Without correction the
+    # surface loses that energy through the turbulent fluxes, giving too
+    # much sensible heat and net deposition instead of net sublimation.
+    df_carra['LongwaveRadiationDownWm2'] = (df_carra['LongwaveRadiationDownWm2']
+                                            + c.carra_lrin_bias_correction)
     # df_carra['AirTemperature2C'] = df_carra['AirTemperature2C']+1.69  # bias adjustment
     # df_carra['ShortwaveRadiationDownWm2'] = df_carra['ShortwaveRadiationDownWm2']*1.3  # bias adjustment
     df_carra['ShortwaveRadiationUpWm2'] = df_carra.ShortwaveRadiationDownWm2*df_carra.Albedo
@@ -289,6 +280,110 @@ def load_surface_input_data(c, resample=True):
     return df_surf, c
 
 
+@functools.lru_cache(maxsize=1)
+def git_info():
+    """Commit, branch and state of the model repository, read once per run.
+    'unknown' when git or the repository is not available (e.g. a copy of
+    the code without .git)."""
+    def run(*args):
+        try:
+            return subprocess.run(["git", *args], cwd=REPO_DIR, capture_output=True,
+                                  text=True, timeout=10, check=True).stdout
+        except Exception:
+            return None
+    commit = (run("rev-parse", "HEAD") or "").strip()
+    if not commit:
+        return {"model_git_commit": "unknown"}
+    # porcelain lines are 'XY path': not stripped, the first column can be a space
+    changed = run("status", "--porcelain", "--untracked-files=no") or ""
+    changed = [line[3:] for line in changed.splitlines() if len(line) > 3]
+    info = {
+        "model_git_commit": commit,
+        "model_git_branch": (run("rev-parse", "--abbrev-ref", "HEAD") or "unknown").strip(),
+        "model_git_describe": (run("describe", "--always", "--dirty", "--tags") or commit[:7]).strip(),
+        # tracked files changed since the commit: the output may not be
+        # reproducible from the commit alone
+        "model_git_uncommitted_changes": ", ".join(changed)[:1000] if changed else "none",
+    }
+    return info
+
+
+@functools.lru_cache(maxsize=1)
+def variable_info():
+    """long_name, units and optional standard_name, comment of each output
+    variable (input/constants/output_variables_info.csv)."""
+    return pd.read_csv(VARIABLE_INFO_FILE, dtype=str).fillna("").set_index("short_name")
+
+
+def variable_attributes(name_var):
+    info = variable_info()
+    if name_var not in info.index:
+        return {}
+    row = info.loc[name_var]
+    return {k: row[k].strip() for k in ["long_name", "units", "standard_name", "comment"]
+            if k in row.index and row[k].strip()}
+
+
+def global_attributes(c, title):
+    """Global attributes of the output files: description, model version,
+    site and the main settings of the run."""
+    now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    attrs = {
+        "title": title,
+        "summary": ("Output of the GEUS surface energy balance and firn model "
+                    "(surface energy and mass budget coupled to a multi-layer "
+                    "snow and firn model) at one site."),
+        "institution": "Geological Survey of Denmark and Greenland (GEUS)",
+        "source": "GEUS SEB-firn model",
+        "references": REPO_URL,
+        "contact": "bav@geus.dk",
+        "Conventions": "CF-1.8, ACDD-1.3",
+        "date_created": now,
+        "production_date": now[:10],
+        "history": f"{now}: created by the GEUS SEB-firn model",
+    }
+    attrs.update(git_info())
+    attrs["model_code_url"] = (f"{REPO_URL}/tree/{attrs['model_git_commit']}"
+                               if attrs["model_git_commit"] != "unknown" else REPO_URL)
+    # site and run settings, when defined for this run
+    settings = {
+        "run_name": "RunName",
+        "station": "station",
+        "latitude": "latitude",
+        "longitude": "longitude",
+        "altitude": "altitude",
+        "surface_input_driver": "surface_input_driver",
+        "surface_input_path": "surface_input_path",
+        "time_step_s": "zdtime",
+        "number_of_layers": "num_lay",
+        "Tdeep_K": "Tdeep",
+        "surface_slope": "surface_slope",
+        "sw_penetration": "sw_penetration",
+        "carra_lrin_bias_correction_W_m2": "carra_lrin_bias_correction",
+        "spin_up_run": "spin_up",
+        "initial_state": "spin_up_path",
+        "pixel": "pixel",
+        "year": "year",
+        "month": "month",
+    }
+    for name, attr in settings.items():
+        value = getattr(c, attr, None)
+        if value is None:
+            continue
+        if isinstance(value, (bool, np.bool_)):
+            value = int(value)
+        elif not isinstance(value, (int, float, str, np.integer, np.floating)):
+            value = str(value)
+        attrs[name] = value
+    if "initial_state" not in attrs and hasattr(c, "initial_state_folder_path"):
+        attrs["initial_state"] = c.initial_state_folder_path
+    for key in ["latitude", "longitude"]:
+        if key in attrs:
+            attrs[f"geospatial_{key[:3]}_min"] = attrs[key]
+            attrs[f"geospatial_{key[:3]}_max"] = attrs[key]
+    return attrs
+
+
 def write_2d_netcdf(data, name_var, depth_act, time, c):
     levels = np.arange(data.shape[0])
 
@@ -301,8 +396,7 @@ def write_2d_netcdf(data, name_var, depth_act, time, c):
         dims=["level", "time"],
         name=name_var,
     )
-    foo.attrs["units"] = units[name_var]
-    foo.attrs["long_name"] = long_name[name_var]
+    foo.attrs.update(variable_attributes(name_var))
 
     depth = xr.DataArray(
         depth_act,
@@ -310,29 +404,17 @@ def write_2d_netcdf(data, name_var, depth_act, time, c):
         dims=["level", "time"],
         name="depth",
     )
-    depth.attrs["units"] = "m below the surface"
-    depth.attrs["long_name"] = "Depth of layer bottom"
+    depth.attrs.update({"long_name": "Depth of the layer bottom below the surface",
+                        "units": "m", "positive": "down"})
 
     ds = xr.Dataset({name_var: foo, "depth": depth})
 
-    # ds["time"].attrs["units"] = "days since 1900-01-01"
-    # ds["time"].attrs["calendar"] = "standard"  # Change to "proleptic_gregorian" if needed
-    ds["level"].attrs["units"] = "index of layer (0=top)"
+    ds["time"].attrs.update({"standard_name": "time", "long_name": "Time (UTC), end of the time step"})
+    ds["level"].attrs.update({"long_name": "Index of the layer (0: top layer)", "units": "1"})
 
-    ds.attrs.update({
-        "title": f"Simulated {long_name[name_var].lower()} from the GEUS SEB-firn model",
-        "contact": "bav@geus.dk",
-        "production_date": datetime.date.today().isoformat(),
-        "run_name": c.RunName,
-        "latitude": c.latitude,
-        "longitude": c.longitude,
-        "altitude": c.altitude,
-        "station": c.station,
-    })
-
-    for attr in ["pixel", "year", "month"]:
-        if hasattr(c, attr):
-            ds.attrs[attr] = getattr(c, attr)
+    long_name = foo.attrs.get("long_name", name_var)
+    ds.attrs.update(global_attributes(
+        c, f"Simulated {long_name[0].lower() + long_name[1:]} from the GEUS SEB-firn model"))
 
     output_path = f"{c.output_path}/{c.RunName}/{c.station}_{name_var}.nc"
 
@@ -345,8 +427,6 @@ def write_2d_netcdf(data, name_var, depth_act, time, c):
 
 
 def write_1d_netcdf(data, c, var_list=None, time=None, name_file="surface"):
-    var_info = pd.read_csv("input/constants/output_variables_info.csv").set_index("short_name")
-
     if time is None:
         time = data.index
     if var_list is None:
@@ -364,27 +444,12 @@ def write_1d_netcdf(data, c, var_list=None, time=None, name_file="surface"):
             dims=["time"],
             name=name_var,
         )
-        foo.attrs["units"] = var_info.loc[name_var, "units"]
-        foo.attrs["long_name"] = var_info.loc[name_var, "long_name"]
+        foo.attrs.update(variable_attributes(name_var))
         ds[name_var] = foo
 
-    # ds["time"].attrs["units"] = "days since 1900-01-01"
-    # ds["time"].attrs["calendar"] = "standard"  # Use "proleptic_gregorian" if required
-
-    ds.attrs.update({
-        "title": "Simulated surface variables from the GEUS SEB-firn model",
-        "contact": "bav@geus.dk",
-        "production_date": datetime.date.today().isoformat(),
-        "run_name": c.RunName,
-        "latitude": c.latitude,
-        "longitude": c.longitude,
-        "altitude": c.altitude,
-        "station": c.station,
-    })
-
-    for attr in ["pixel", "year", "month"]:
-        if hasattr(c, attr):
-            ds.attrs[attr] = getattr(c, attr)
+    ds["time"].attrs.update({"standard_name": "time", "long_name": "Time (UTC), end of the time step"})
+    ds.attrs.update(global_attributes(
+        c, "Simulated surface variables from the GEUS SEB-firn model"))
 
     output_path = f"{c.output_path}/{c.RunName}/{c.station}_{name_file}.nc"
 
