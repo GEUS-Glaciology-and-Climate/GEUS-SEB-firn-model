@@ -66,8 +66,28 @@ def main():
     # the model uses paths relative to its root folder
     os.chdir(os.path.abspath(args.model_dir))
     sys.path.insert(0, os.getcwd())
-    write_constant_T10m("input/T10m_prediction.nc")
+    # The constant T10m file replaces input/T10m_prediction.nc during the
+    # test runs only: an existing file (e.g. the real dataset, when the tests
+    # are run in the repository itself) is set aside and put back at the end.
+    t10m = "input/T10m_prediction.nc"
+    t10m_saved = t10m + ".saved_by_test_runs"
+    if os.path.exists(t10m):
+        os.replace(t10m, t10m_saved)
+    write_constant_T10m(t10m)
+    try:
+        failed = run_cases(data_dir, out_dir)
+    finally:
+        os.remove(t10m)
+        if os.path.exists(t10m_saved):
+            os.replace(t10m_saved, t10m)
 
+    if failed:
+        print("Test cases failed:", failed)
+        sys.exit(1)
+
+
+def run_cases(data_dir, out_dir):
+    """Run all test cases, return the names of the failed ones."""
     from main_SEB_firn import run_SEB_firn
 
     failed = []
@@ -89,10 +109,7 @@ def main():
         # run_SEB_firn catches model errors and only writes error.txt
         if not glob.glob(os.path.join(case_dir, "*", f"{site}_surface.nc")):
             failed.append(name)
-
-    if failed:
-        print("Test cases failed:", failed)
-        sys.exit(1)
+    return failed
 
 
 if __name__ == "__main__":

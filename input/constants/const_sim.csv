@@ -24,3 +24,4 @@ lim_new_lay,0.02,m w.e.,thickness of the snow bucket above which a new layer is 
 output_path,./output/,,folder where model output is written
 station_info,input/constants/StationInfo.csv,,path to the station information file
 initial_state_folder_path,./input/initial state/,,folder containing the initial density/temperature/grain size profiles
+carra_lrin_bias_correction,0,W m-2,added to the CARRA downward longwave radiation (CARRA is 13 to 21 W m-2 below the PROMICE/GC-Net AWS; 0: no correction)

@@ -1302,17 +1302,23 @@ def plot_observed_vars(df_obs, df_out, c, var_list = ['t_surf','LRout','LHF','SH
 def plot_smb_components(df_out, c):
     try:
         fig, ax = plt.subplots(2,1, sharex=True)
-        ax[0].plot(df_out.index, df_out.smb_mweq.cumsum(), color='k',lw=2,label='SMB')
-        ax[0].fill_between(df_out.index, df_out.sublimation_mweq.cumsum()*0,
-                           -df_out.sublimation_mweq.cumsum(), label='sublimation_mweq')
-        ax[0].fill_between(df_out.index, -df_out.sublimation_mweq.cumsum(),
-                           (df_out.snowfall_mweq - df_out.sublimation_mweq).cumsum(), label='snowfall_mweq')
-        ax[0].fill_between(df_out.index, (df_out.snowfall_mweq - df_out.sublimation_mweq).cumsum(),
-               (df_out.snowfall_mweq + df_out.rainfall_mweq - df_out.sublimation_mweq).cumsum(),
-               label='rainfall_mweq')
-        ax[0].fill_between(df_out.index, df_out.snowfall_mweq.cumsum()*0,
-                           -df_out.runoff_mweq.cumsum(), label='Runoff')
-        ax[0].legend()
+        # cumulative components, stacked so that
+        #   SMB = snowfall + rainfall + sublimation - runoff
+        # (sublimation_mweq > 0: deposition, < 0: sublimation, as in smb_mweq)
+        t = df_out.index
+        snow = df_out.snowfall_mweq.cumsum()
+        rain = df_out.rainfall_mweq.cumsum()
+        subl = df_out.sublimation_mweq.cumsum()
+        runoff = df_out.runoff_mweq.cumsum()
+        ax[0].fill_between(t, 0, snow, label='snowfall', color='tab:orange')
+        ax[0].fill_between(t, snow, snow + rain, label='rainfall', color='tab:green')
+        ax[0].fill_between(t, snow + rain, snow + rain + subl, color='tab:blue',
+                           label='sublimation (+: deposition)')
+        ax[0].fill_between(t, 0, -runoff, label='runoff (below 0)', color='tab:red')
+        ax[0].plot(t, df_out.smb_mweq.cumsum(), color='k', lw=2,
+                   label='SMB = top of the stack $-$ runoff')
+        ax[0].set_ylabel('Cumulative (m w.e.)')
+        ax[0].legend(fontsize=8)
 
         ax[1].plot(df_out.index, df_out.melt_mweq.cumsum(), label='melt')
         ax[1].plot(df_out.index, df_out.runoff_mweq.cumsum(), color='tab:red', label='runoff')
@@ -1332,6 +1338,7 @@ def name_alias(stid):
                 'NASA-E': 'NAE', 'NEEM': 'NEM', 'EastGRIP': 'EGP',
                 'DYE-2': 'DY2', 'Tunu-N':'TUN', 'CEN1':'CEN', 'CEN2':'CEN',
                 'JAR1':'JAR', 'NASA-SE':'NSE','GITS':'CEN','Humboldt':'HUM',
+                'Summit':'SUM', 'THU_U2':'THU_U',
 }
     if stid in rename.keys():
         return rename[stid]

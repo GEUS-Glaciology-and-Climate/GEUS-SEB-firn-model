@@ -132,12 +132,19 @@ def run_SEB_firn(
     # assgning deep temperature
     # ds_T10m = xr.open_dataset('../../Data/Firn temperature/output/T10m_prediction.nc')
     with xr.open_dataset('input/T10m_prediction.nc') as ds_T10m:
+        if ds_T10m.latitude.size < 3 or ds_T10m.longitude.size < 3:
+            # the constant field written by tools/test_runs/run_test_cases.py
+            print(f"Warning: input/T10m_prediction.nc has a {ds_T10m.latitude.size}x"
+                  f"{ds_T10m.longitude.size} grid: it is not the T10m dataset "
+                  "(constant test file?)")
         c.Tdeep = ds_T10m.sel(latitude = c.latitude,
                         longitude = c.longitude,
                         method='nearest').sel(time=slice('1980','1990')
                       ).T10m.mean().item() + 273.15
 
-    if np.isnan(c.Tdeep): c.Tdeep = 273.15
+    if np.isnan(c.Tdeep):
+        print(f"Warning: {station}: no T10m at this site, Tdeep set to 273.15 K")
+        c.Tdeep = 273.15
 
     # c.lim_new_lay = c.accum_AWS/c.new_lay_frac;
     # df_in=df_in.loc['2023':'2025',:]
