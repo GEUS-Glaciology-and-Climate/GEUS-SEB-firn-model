@@ -128,6 +128,31 @@ def flux_window_convention(times, ssrd, lat, lon, step):
         return "end"
     return max(corr, key=corr.get)
 
+def select_downscaled_unit(ds, station):
+    """
+    One unit (grid cell or elevation band) of a file written by downscale_carra.py
+    (CARRA-scripts), dimensions (time, unit). The station name ends with the unit
+    number: "APO_0012" is unit 12. Returns a dataset laid out like the CARRA
+    extraction of one station.
+    """
+    try:
+        k = int(str(station).rsplit("_", 1)[-1])
+    except ValueError:
+        raise ValueError(f"station '{station}' must end with the unit number, e.g. APO_0012")
+    if not 0 <= k < ds.sizes["unit"]:
+        raise ValueError(f"station '{station}': the file has units 0 to {ds.sizes['unit'] - 1}")
+    if "unit_latitude" not in ds:
+        raise ValueError("this downscaled file has no unit coordinates: "
+                         "rerun downscale_carra.py")
+    unit = ds.isel(unit=k).load()
+    out = unit[[v for v in unit.data_vars if not v.startswith("unit_")]]
+    out = out.drop_vars("unit", errors="ignore")
+    out["latitude"] = float(unit.unit_latitude)
+    out["longitude"] = float(unit.unit_longitude)
+    out["altitude"] = float(unit.unit_elevation)
+    out["surface_slope"] = float(np.tan(np.radians(float(unit.unit_mean_slope))))
+    return out
+
 
 def load_CARRA_data(*args, resample=True):
     if len(args) == 1:
@@ -139,7 +164,10 @@ def load_CARRA_data(*args, resample=True):
 
     # print("- Reading data from CARRA reanalysis set -", surface_input_path)
     with xr.open_dataset(surface_input_path) as ds:
-        if "stid" in ds.variables:
+        if "unit" in ds.dims:
+            # downscaled glacier file: the station name gives the unit
+            aws_ds = select_downscaled_unit(ds, station)
+        elif "stid" in ds.variables:
             # several stations in the file (station dimension): select one
             aws_ds = ds.where(ds.stid == station, drop=True).load()
         else:
