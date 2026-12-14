@@ -159,6 +159,10 @@ def plot_lwc(case, base, head, base_name, head_name, out_dir):
     and their difference. Returns the file name, or None if no profile output."""
     if base is None or head is None:
         return None
+    # the runs can cover slightly different periods (e.g. a time step less
+    # when the forcing is shifted): compare the common time steps
+    common = np.intersect1d(base.time.values, head.time.values)
+    base, head = base.sel(time=common), head.sel(time=common)
     # depth range: deepest layer holding water in either run, at least 1 m
     wet = [ds.depth.where(ds.slwc > 1e-6).max().item() for ds in (base, head)]
     max_depth = min(np.nanmax(wet + [1.0]) * 1.2, 20.0)

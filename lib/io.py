@@ -85,6 +85,50 @@ def load_promice_old(path_promice):
     return df
 
 
+# CARRA variables that are accumulated over the time step (mean fluxes in
+# W m-2 or amounts per step), as opposed to instantaneous values
+ACCUMULATED_VARIABLES = ["ssrd", "strd", "ssru", "stru", "slhf", "sshf",
+                         "tp", "tirf", "titspf", "sf", "rf"]
+
+
+def toa_cos_zenith(times, lat, lon):
+    """Cosine of the solar zenith angle (clipped at 0) at the UTC times given
+    (numpy datetime64), for a site at lat, lon (degrees, lon east positive)."""
+    t = pd.DatetimeIndex(times)
+    doy = t.dayofyear.values
+    hour = t.hour.values + t.minute.values / 60
+    decl = np.radians(23.44) * np.sin(2 * np.pi * (284 + doy) / 365)
+    B = 2 * np.pi * (doy - 81) / 364
+    eq_time = 9.87 * np.sin(2 * B) - 7.53 * np.cos(B) - 1.5 * np.sin(B)  # minutes
+    hour_angle = np.radians(15 * (hour + lon / 15 + eq_time / 60 - 12))
+    phi = np.radians(lat)
+    cosz = np.sin(phi) * np.sin(decl) + np.cos(phi) * np.cos(decl) * np.cos(hour_angle)
+    return np.clip(cosz, 0, None)
+
+
+def flux_window_convention(times, ssrd, lat, lon, step):
+    """Whether the accumulated shortwave radiation ssrd at time t is the mean
+    over (t - step, t] ('end') or over (t, t + step] ('start'). Found by
+    comparing ssrd with the top-of-atmosphere radiation averaged over each of
+    the two windows."""
+    ok = np.isfinite(ssrd)
+    times, ssrd = np.asarray(times)[ok], np.asarray(ssrd)[ok]
+    n_sub = 6
+    # sampling times within one window
+    offsets = ((np.arange(n_sub) + 0.5) / n_sub * pd.Timedelta(step).value
+               ).astype("timedelta64[ns]")
+    corr = {}
+    for name, sign in [("end", -1), ("start", 1)]:
+        toa = np.mean([toa_cos_zenith(times + sign * o, lat, lon)
+                       for o in offsets], axis=0)
+        corr[name] = np.corrcoef(toa, ssrd)[0, 1]
+    if abs(corr["end"] - corr["start"]) < 0.02:
+        print("Warning: time convention of the accumulated CARRA variables "
+              f"unclear (correlation with TOA radiation: {corr}), assuming 'end'")
+        return "end"
+    return max(corr, key=corr.get)
+
+
 def load_CARRA_data(*args, resample=True):
     if len(args) == 1:
         c = args[0]
@@ -106,6 +150,28 @@ def load_CARRA_data(*args, resample=True):
                       f"{ds.attrs['stid']}, not {station}")
             aws_ds = ds.load()
 
+    # Time convention. A model time step k goes from time[k-1] to time[k]: it
+    # uses the state at k-1 and the forcing at k. Instantaneous variables are
+    # taken at time[k]; accumulated variables (mean fluxes, precipitation
+    # amounts) must be over the window (time[k-1], time[k]], i.e. labelled at
+    # the end of the window. Data/CARRA/latest is labelled that way, but the
+    # earlier CARRA extraction (e.g. test_data/) labels them at the start of
+    # the window. The convention is found from the diurnal cycle of ssrd and
+    # start-labelled variables are moved one step later.
+    step = pd.Timedelta(aws_ds.time.values[1] - aws_ds.time.values[0])
+    accumulated = [v for v in ACCUMULATED_VARIABLES
+                   if v in aws_ds.data_vars and "time" in aws_ds[v].dims]
+    if "ssrd" in accumulated:
+        lon = float(aws_ds.longitude.mean())
+        convention = flux_window_convention(
+            aws_ds.time.values, aws_ds.ssrd.squeeze().values,
+            float(aws_ds.latitude.mean()), lon - 360 if lon > 180 else lon, step)
+        if convention == "start":
+            print(f"{station}: accumulated variables are labelled at the start "
+                  "of their window: moved one time step later")
+            for v in accumulated:
+                aws_ds[v] = aws_ds[v].shift(time=1)
+
     # Keep the period where all the forcing variables are available: missing
     # values at the start (e.g. accumulated fluxes at the first time step) or
     # at the end (e.g. end of the CARRA record) cannot be interpolated. Gaps
@@ -125,7 +191,6 @@ def load_CARRA_data(*args, resample=True):
               f"{str(t[i1])[:16]} (file: {str(t[0])[:16]} to {str(t[-1])[:16]}): "
               "keeping only the complete period")
         aws_ds = aws_ds.isel(time=slice(i0, i1 + 1))
-    step = pd.Timedelta(aws_ds.time.values[1] - aws_ds.time.values[0])
     for v in required:
         missing = aws_ds[v].squeeze().isnull().to_series()
         if missing.any():
@@ -176,9 +241,10 @@ def load_CARRA_data(*args, resample=True):
         c.longitude = c.longitude-360
 
     df_carra = aws_ds.squeeze().to_dataframe()
-    # drop text columns (e.g. 'timestamp' in Data/CARRA/latest), which cannot
+    # drop text and time columns (e.g. 'timestamp' in Data/CARRA/latest, the GRIB
+    # 'step' and 'valid_time' in test_data/), which cannot
     # be interpolated
-    df_carra = df_carra.select_dtypes(include="number")
+    df_carra = df_carra.select_dtypes(include="number", exclude=["timedelta", "datetime"])
     df_carra['HeightTemperaturem'] = 2
     df_carra['HeightHumiditym'] = 2
     df_carra['HeightWindSpeedm'] = 10
@@ -204,7 +270,31 @@ def load_CARRA_data(*args, resample=True):
     df_carra['ShortwaveRadiationUpWm2'] = df_carra['ShortwaveRadiationUpWm2'].fillna(0)
 
     if resample:
-        df_carra = df_carra.resample('h').interpolate()
+        # hourly forcing: gaps are first filled at the input resolution
+        df_carra = df_carra.interpolate(method="time", limit_area="inside")
+        step = df_carra.index[1] - df_carra.index[0]
+        hourly = pd.date_range(df_carra.index[0], df_carra.index[-1], freq="h")
+        flux_cols = [k for k in ["ShortwaveRadiationDownWm2", "ShortwaveRadiationUpWm2",
+                                 "LongwaveRadiationDownWm2", "LongwaveRadiationUpWm2",
+                                 "slhf", "sshf"] if k in df_carra.columns]
+        amount_cols = [k for k in ["tp", "tirf", "titspf", "Snowfallmweq", "Rainfallmweq"]
+                       if k in df_carra.columns]
+        # instantaneous variables: linear interpolation in time
+        inst = (df_carra.drop(columns=flux_cols + amount_cols)
+                .reindex(hourly).interpolate(method="time"))
+        # mean fluxes over (t - step, t]: placed at the centre of their window
+        # and interpolated to the centre of each hourly window
+        flux = df_carra[flux_cols].copy()
+        flux.index = flux.index - step / 2
+        centres = hourly - pd.Timedelta("30min")
+        flux = (flux.reindex(flux.index.union(centres))
+                .interpolate(method="time", limit_area="inside")
+                .reindex(centres).bfill().ffill())
+        flux.index = hourly
+        # amounts per step over (t - step, t]: spread evenly over the hours of
+        # the window, which keeps the total
+        amount = df_carra[amount_cols].reindex(hourly).bfill() / (step / pd.Timedelta("1h"))
+        df_carra = pd.concat([inst, flux, amount], axis=1)
     else:
         df_carra = df_carra.apply(pd.to_numeric, errors='coerce').resample(pd.infer_freq(df_carra.index)).interpolate()
     # CARRA downward longwave is too low over the ice sheet (13-21 W m-2 below
@@ -235,13 +325,10 @@ def load_CARRA_data(*args, resample=True):
     # df_carra['Snowfallmweq'] = (df_carra['tp'] - df_carra['tirf']).clip(lower=0)
     # df_carra['Rainfallmweq'] = df_carra['tirf']
 
-    if (df_carra.index[1] - df_carra.index[0]) == pd.Timedelta('1 hours'):
-        df_carra['Snowfallmweq'] = df_carra['Snowfallmweq'] / 3
-        df_carra['Rainfallmweq'] = df_carra['Rainfallmweq'] / 3
+    # (with resample, tp is already the amount per hourly step)
 
-    # no negative precipitation (tiny negative values, ~1e-8 m w.e., come from
-    # the interpolation; the subsurface model ignores them while the SMB
-    # output counted them)
+    # no negative precipitation (the subsurface model ignores them while the
+    # SMB output counted them)
     df_carra['Rainfallmweq'] = df_carra['Rainfallmweq'].fillna(0).clip(lower=0)
     df_carra['Snowfallmweq'] = df_carra['Snowfallmweq'].fillna(0).clip(lower=0)
     return df_carra
